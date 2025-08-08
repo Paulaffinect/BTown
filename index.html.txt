@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>B-Town Wheel of Fortune</title>
+<style>
+  body {
+    background: #1a1a1a;
+    color: #d4af37;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    text-align: center;
+    margin: 0;
+    padding: 20px;
+  }
+  #logo {
+    max-width: 250px;
+    margin: 0 auto 20px;
+  }
+  #wheelcanvas {
+    margin: 0 auto;
+    display: block;
+  }
+  #spin-btn {
+    margin-top: 20px;
+    background: #d4af37;
+    border: none;
+    padding: 15px 40px;
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: #1a1a1a;
+    border-radius: 8px;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.3s ease;
+  }
+  #spin-btn:disabled {
+    background: #555;
+    cursor: not-allowed;
+  }
+  #countdown {
+    margin-top: 12px;
+    font-size: 1.1rem;
+    color: #bbb;
+  }
+  /* Popup modal */
+  #result-modal {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.8);
+    display: none;
+    justify-content: center;
+    align-items: center;
+    z-index: 10;
+  }
+  #result-content {
+    background: #222;
+    border: 3px solid #d4af37;
+    border-radius: 12px;
+    padding: 30px 40px;
+    max-width: 320px;
+    color: #d4af37;
+    font-size: 1.4rem;
+    font-weight: 700;
+  }
+  #close-btn {
+    margin-top: 20px;
+    background: #d4af37;
+    color: #1a1a1a;
+    border: none;
+    padding: 10px 30px;
+    font-size: 1.1rem;
+    font-weight: 700;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+
+<img id="logo" src="https://i.imgur.com/8cM3QjH.png" alt="B-Town Logo" />
+
+<canvas id="wheelcanvas" width="500" height="500"></canvas>
+
+<button id="spin-btn">SPIN THE WHEEL</button>
+<div id="countdown"></div>
+
+<!-- Result Modal -->
+<div id="result-modal">
+  <div id="result-content">
+    <div id="prize-text"></div>
+    <button id="close-btn">Close</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/winwheel@2.7.0/Winwheel.min.js"></script>
+<script>
+  // Prize segments and colors (matching your theme)
+  const prizes = [
+    { text: 'Free Beer', color: '#d4af37' },
+    { text: 'Free Starter', color: '#b8860b' },
+    { text: 'Free Shisha', color: '#daa520' },
+    { text: '20% Discount On Entire Bill', color: '#ffd700' },
+    { text: 'Sorry, try again later', color: '#333' },
+  ];
+
+  // Probability distribution:
+  // Total 8% chance split equally among first 4 prizes (2% each)
+  // 92% chance for last losing prize
+
+  // To implement weighted probability, we'll map a random number (0-99) to prizes:
+
+  function pickPrizeIndex() {
+    const rand = Math.floor(Math.random() * 100); // 0-99
+    if (rand < 2) return 0;       // 0-1 = 2%
+    else if (rand < 4) return 1;  // 2-3 = 2%
+    else if (rand < 6) return 2;  // 4-5 = 2%
+    else if (rand < 8) return 3;  // 6-7 = 2%
+    else return 4;                // 8-99 = 92%
+  }
+
+  // Build segments for Winwheel
+  const segments = [
+    { fillStyle: prizes[0].color, text: prizes[0].text },
+    { fillStyle: prizes[1].color, text: prizes[1].text },
+    { fillStyle: prizes[2].color, text: prizes[2].text },
+    { fillStyle: prizes[3].color, text: prizes[3].text },
+    { fillStyle: prizes[4].color, text: prizes[4].text },
+  ];
+
+  // Because the wheel is divided evenly, and probability is uneven,
+  // We'll do this: spin the wheel to land on the selected prize index segment.
+
+  const wheel = new Winwheel({
+    canvasId: 'wheelcanvas',
+    numSegments: segments.length,
+    outerRadius: 230,
+    textFontSize: 16,
+    textFillStyle: '#1a1a1a',
+    segments: segments,
+    animation: {
+      type: 'spinToStop',
+      duration: 5,
+      spins: 8,
+      callbackFinished: alertPrize,
+      callbackSound: playTick,
+      soundTrigger: 'segment'
+    }
+  });
+
+  // Load tick sound for spin effect (optional)
+  let audioTick = new Audio('https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg');
+  function playTick() {
+    audioTick.pause();
+    audioTick.currentTime = 0;
+    audioTick.play();
+  }
+
+  // Spin cooldown logic (12 hours)
+  const SPIN_COOLDOWN_HOURS = 12;
+  const spinBtn = document.getElementById('spin-btn');
+  const countdownDiv = document.getElementById('countdown');
+  const resultModal = document.getElementById('result-modal');
+  const prizeText = document.getElementById('prize-text');
+  const closeBtn = document.getElementById('close-btn');
+
+  function canSpin() {
+    const lastSpin = localStorage.getItem('btown_last_spin');
+    if (!lastSpin) return true;
+    const lastTime = new Date(parseInt(lastSpin));
+    const now = new Date();
+    const diffHours = (now - lastTime) / 36e5;
+    return diffHours >= SPIN_COOLDOWN_HOURS;
+  }
+
+  function updateCooldown() {
+    if (canSpin()) {
+      spinBtn.disabled = false;
+      countdownDiv.textContent = '';
+    } else {
+      spinBtn.disabled = true;
+      const lastSpin = new Date(parseInt(localStorage.getItem('btown_last_spin')));
+      const now = new Date();
+      const diffMs = SPIN_COOLDOWN_HOURS * 3600000 - (now - lastSpin);
+      const hrs = Math.floor(diffMs / 3600000);
+      const mins = Math.floor((diffMs % 3600000) / 60000);
+      const secs = Math.floor((diffMs % 60000) / 1000);
+      countdownDiv.textContent = `Next spin available in ${hrs}h ${mins}m ${secs}s`;
+      setTimeout(updateCooldown, 1000);
+    }
+  }
+
+  // On spin clicked:
+  spinBtn.addEventListener('click', () => {
+    if (!canSpin()) return;
+
+    // Pick prize index by weighted random
+    const prizeIndex = pickPrizeIndex();
+
+    // Calculate stop angle for that prize segment
+    // Winwheel slices evenly, so each segment covers 360/numSegments degrees
+    // Winwheel rotates clockwise, 0 degrees is at the top (12 o'clock)
+    // We want the wheel to stop so the pointer (top) lands in the chosen segment
+
+    const segmentDegrees = 360 / segments.length;
+    // Calculate random angle inside the segment to avoid robotic stops
+    const stopAngle = (segmentDegrees * prizeIndex) + (segmentDegrees / 2);
+
+    // Set animation stopAngle to rotate wheel so the chosen prize aligns with pointer
+    wheel.animation.stopAngle = 360 * 8 + (360 - stopAngle);
+
+    // Disable spin button immediately
+    spinBtn.disabled = true;
+    countdownDiv.textContent = '';
+
+    // Start spin animation
+    wheel.startAnimation();
+
+    // Save spin timestamp
+    localStorage.setItem('btown_last_spin', Date.now().toString());
+    updateCooldown();
+  });
+
+  // Show result modal with prize text
+  function alertPrize() {
+    prizeText.textContent = 'You won: ' + wheel.getIndicatedSegment().text;
+    resultModal.style.display = 'flex';
+  }
+
+  // Close result modal
+  closeBtn.addEventListener('click', () => {
+    resultModal.style.display = 'none';
+  });
+
+  // Init cooldown on page load
+  updateCooldown();
+</script>
+
+</body>
+</html>
